@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mini OS - Complete</title>
+<style>
+/* --- Algemene styling --- */
+body, html { margin:0; padding:0; height:100%; font-family:sans-serif; background:#1e1e2f; overflow:hidden; color:#fff; }
+#desktop { width:100%; height:100%; position:relative; }
+
+/* --- Vensters --- */
+.window { width:600px; height:400px; background:#fff; color:#000; border:2px solid #333; position:absolute; top:50px; left:50px; padding:0; box-sizing:border-box; border-radius:8px; overflow:hidden;}
+.titlebar { background:#444; color:white; padding:6px 8px; cursor:move; display:flex; justify-content:space-between; align-items:center; user-select:none;}
+.titlebar .close-btn { cursor:pointer; margin-left:10px; }
+.window-content { padding:8px; height:calc(100% - 36px); overflow:auto; background:#fff; color:#000; }
+
+/* --- Start menu --- */
+#startMenu { position:absolute; bottom:10px; z-index:1000; left:10px; background:#333; color:white; padding:8px 12px; cursor:pointer; border-radius:6px; }
+.minimenu { position:absolute; bottom:50px; left:10px; background:#555; color:white; padding:10px; display:none; border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,0.4); }
+.minimenu button { display:block; z-index:1000; width:170px; margin:6px 0; padding:6px; border-radius:5px; border:none; background:#666; color:#fff; cursor:pointer; text-align:left; }
+
+/* --- Buttons styles --- */
+.downloadbutton { color:white; background:gray; border:none; width:80px; height:28px; margin-left:5px; border-radius:4px; }
+.runbutton { color:white; background:#c0392b; width:70px; height:28px; border:none; margin-left:5px; border-radius:4px; }
+.savebutton { color:white; background:#2980b9; width:65px; height:28px; border:none; margin-left:5px; border-radius:4px; }
+.loadbutton { color:white; background:#e67e22; width:65px; height:28px; border:none; margin-left:5px; border-radius:4px; }
+
+.minimenu button:hover, .downloadbutton:hover, .runbutton:hover, .savebutton:hover, .loadbutton:hover { filter:brightness(0.9); }
+
+/* --- Editor textarea --- */
+textarea.editor { width:100%; height:calc(100% - 40px); resize:none; font-family:monospace; font-size:14px; background:#000; color:#0f0; border:1px solid #0f0; padding:8px; box-sizing:border-box; }
+
+/* --- Terminal output --- */
+.terminal-output { height:70%; overflow:auto; background:#000; color:#0f0; padding:8px; font-family:monospace; border-radius:4px; }
+
+/* --- Small helpers --- */
+.btn { padding:6px 10px; border-radius:6px; border:none; cursor:pointer; }
+.small { font-size:12px; padding:4px 6px; }
+
+/* cookie clicker specific (minimal styling to fit window) */
+.cookie-btn { background:brown; color:white; border:none; padding:8px 12px; border-radius:8px; cursor:pointer; }
+.upgradebuttons, .upgradebuttons2 { display:block; margin:6px 0; width:100%; text-align:left; padding:6px; border-radius:6px; border:none; background:#d35400; color:white; cursor:pointer; }
+
+/* snake canvas */
+canvas.snake { background:#000; display:block; margin:0 auto; border-radius:6px; }
+
+/* help content styling */
+.help-pre { background:#000; color:#0f0; padding:8px; font-family:monospace; border-radius:6px; }
+
+</style>
+</head>
+<body>
+<div id="desktop"></div>
+
+<!-- Start button and menu -->
+<div id="startMenu">Start</div>
+<div id="miniMenu" class="minimenu" aria-hidden="true">
+  <button id="openTerminalBtn">Terminal</button>
+  <button id="openNoteBtn">Note</button>
+  <button id="openCookieBtn">Cookie Clicker</button>
+  <button id="openCodeBtn">Code Editor</button>
+  <button id="openAIBtn">AI</button>
+  <button id="openSnakeBtn">Snake</button>
+</div>
+
+<script>
+// ---------------------- core window + desktop ----------------------
+const desktop = document.getElementById('desktop');
+function createWindow(title, content, width=600, height=400){
+    const win = document.createElement('div');
+    win.className = 'window';
+    win.style.width = width + 'px';
+    win.style.height = height + 'px';
+
+    const titlebar = document.createElement('div');
+    titlebar.className = 'titlebar';
+    titlebar.innerHTML = `<span>${title}</span><span class="close-btn">✖</span>`;
+
+    const closeBtn = titlebar.querySelector('.close-btn');
+    closeBtn.addEventListener('click', () => {
+        win.remove();
+        // clear references if needed (so openX functions can reopen)
+        if(title === 'Code Editor') codeWindow = null;
+        if(title === 'Note') noteWindow = null;
+        if(title === 'AI') aiWindow = null;
+        if(title === 'Cookie Clicker') cookieWindow = null;
+        if(title === 'Terminal') terminalWindow = null;
+        if(title === 'Snake') snakeWindow = null;
+    });
+
+    const body = document.createElement('div'); body.className = 'window-content';
+    body.appendChild(content);
+
+    win.appendChild(titlebar);
+    win.appendChild(body);
+    desktop.appendChild(win);
+
+    // make draggable by titlebar
+    titlebar.addEventListener('mousedown', function(e){
+        e.preventDefault();
+        const offsetX = e.clientX - win.offsetLeft;
+        const offsetY = e.clientY - win.offsetTop;
+        function move(e) {
+            win.style.left = (e.clientX - offsetX) + 'px';
+            win.style.top = (e.clientY - offsetY) + 'px';
+        }
+        function up() {
+            document.removeEventListener('mousemove', move);
+            document.removeEventListener('mouseup', up);
+        }
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', up);
+    });
+
+    // center new window lightly
+    win.style.left = Math.max(10, (window.innerWidth - width)/2 + (Math.random()-0.5)*40) + 'px';
+    win.style.top = Math.max(10, (window.innerHeight - height)/2 + (Math.random()-0.5)*40) + 'px';
+
+    return win;
+}
+
+// start menu toggle
+const startMenu = document.getElementById('startMenu');
+const miniMenu = document.getElementById('miniMenu');
+startMenu.addEventListener('click', ()=> {
+  miniMenu.style.display = miniMenu.style.display === 'block' ? 'none' : 'block';
+});
+
+// keep references so we don't open duplicates
+let terminalWindow = null;
+let noteWindow = null;
+let codeWindow = null;
+let aiWindow = null;
+let cookieWindow = null;
+let snakeWindow = null;
+
+// ---------------------- Terminal ----------------------
+// --- Terminal ---
+function openTerminal(){
+    if(terminalWindow) return;
+    const termDiv=document.createElement('div');
+    termDiv.innerHTML=`
+    <div id="terminalOutput" style="height:400px;overflow:auto;background:#000;color:#0f0;padding:10px;font-family:monospace;"></div>
+    <input id="terminalInput" type="text" style="width:100%;padding:5px;background:#111;color:#0f0;border:none;" placeholder="Type command and press Enter">`;
+    terminalWindow = createWindow('Terminal', termDiv,600,500);
+    const input=termDiv.querySelector('#terminalInput'); 
+    const output=termDiv.querySelector('#terminalOutput');
+    input.focus();
+    input.addEventListener('keydown', function(e){
+        if(e.key==='Enter'){
+            const cmdLine=input.value.trim();
+            const cmd=cmdLine.split(' ')[0].toLowerCase();
+            const args=cmdLine.split(' ').slice(1);
+            output.innerHTML+=`<span style="color:#0ff;">> ${cmdLine}</span><br>`;
+            handleCommand(cmd,args,output);
+            input.value=''; output.scrollTop=output.scrollHeight;
+        }
+    });
+}
+
+// ---------------------- Core commands (terminal) ----------------------
+function handleCommand(cmd, args, output){
+    // basics
+    if(cmd === 'help'){ openHelpWindow(); return; }
+    if(cmd === 'date'){ output.innerHTML += (new Date()) + '<br>'; return; }
+    if(cmd === 'time'){ const now = new Date(); output.innerHTML += `${now.getHours()}:${now.getMinutes()}:${now.getSeconds()}<br>`; return; }
+    if(cmd === 'echo'){ output.innerHTML += args.join(' ') + '<br>'; return; }
+    if(cmd === 'clear'){ output.innerHTML = ''; return; }
+    if(cmd === 'calc'){ try{ output.innerHTML += eval(args.join(' ')) + '<br>'; } catch(e){ output.innerHTML += 'Fout in expressie<br>'; } return; }
+
+    // math
+    if(cmd === 'add'){ const res = args.reduce((a,b)=>a+parseFloat(b),0); output.innerHTML += res + '<br>'; return; }
+    if(cmd === 'sub'){ const res = args.reduce((a,b)=>a-parseFloat(b)); output.innerHTML += res + '<br>'; return; }
+    if(cmd === 'mul'){ const res = args.reduce((a,b)=>a*parseFloat(b),1); output.innerHTML += res + '<br>'; return; }
+    if(cmd === 'div'){ const res = args.reduce((a,b)=>a/parseFloat(b)); output.innerHTML += res + '<br>'; return; }
+    if(cmd === 'pow'){ output.innerHTML += Math.pow(parseFloat(args[0]), parseFloat(args[1])) + '<br>'; return; }
+    if(cmd === 'sqrt'){ output.innerHTML += Math.sqrt(parseFloat(args[0])) + '<br>'; return; }
+    if(cmd === 'abs'){ output.innerHTML += Math.abs(parseFloat(args[0])) + '<br>'; return; }
+    if(cmd === 'round'){ output.innerHTML += Math.round(parseFloat(args[0])) + '<br>'; return; }
+    if(cmd === 'floor'){ output.innerHTML += Math.floor(parseFloat(args[0])) + '<br>'; return; }
+    if(cmd === 'ceil'){ output.innerHTML += Math.ceil(parseFloat(args[0])) + '<br>'; return; }
+
+    // timers
+    if(cmd === 'remind'){ let t = parseInt(args[0]) || 10; let msg = args.slice(1).join(' ') || 'Herinnering!'; output.innerHTML += `Herinnering ingesteld voor ${t} seconden: "${msg}"<br>`; setTimeout(()=>alert('⏰ ' + msg), t*1000); return; }
+    if(cmd === 'countdown'){ let t = parseInt(args[0]) || 5; output.innerHTML += `Aftellen gestart: ${t} seconden<br>`; let interval = setInterval(()=>{ if(t>=0){ output.innerHTML += `${t}...<br>`; output.scrollTop = output.scrollHeight; t--; } else { clearInterval(interval); output.innerHTML += 'Klaar!<br>'; } },1000); return; }
+    if(cmd === 'sleep'){ let t = parseInt(args[0]) || 2; output.innerHTML += `Slaap voor ${t} seconden...<br>`; setTimeout(()=>output.innerHTML += 'Wakker!<br>', t*1000); return; }
+
+    // apps
+    if(cmd === 'note'){ openNoteWindow(); output.innerHTML += 'Note geopend<br>'; return; }
+    if(cmd === 'cookie'){ openCookieClicker(); output.innerHTML += 'Cookie Clicker geopend<br>'; return; }
+    if(cmd === 'code'){ openCodeEditor(); output.innerHTML += 'Code Editor geopend<br>'; return; }
+    if(cmd === 'ai'){ openAI(); output.innerHTML += 'AI geopend<br>'; return; }
+    if(cmd === 'snake'){ openSnake(); output.innerHTML += 'Snake geopend<br>'; return; }
+
+    // colors
+    if(cmd === 'color'){ document.body.style.background = '#' + Math.floor(Math.random()*16777215).toString(16); output.innerHTML += 'Achtergrondkleur veranderd<br>'; return; }
+    if(cmd === 'wallpaper'){ const col = args[0] || ['#1abc9c','#3498db','#9b59b6','#e67e22','#e74c3c'][Math.floor(Math.random()*5)]; document.body.style.background = col; output.innerHTML += `Achtergrond veranderd naar ${col}<br>`; return; }
+
+    // fun
+    if(cmd === 'joke'){ const jokes = ['Waarom kan een computer niet dansen? Omdat hij geen byte heeft!', 'Waarom was de computer moe? Teveel windows open!']; output.innerHTML += jokes[Math.floor(Math.random()*jokes.length)] + '<br>'; return; }
+    if(cmd === 'dice'){ output.innerHTML += '🎲 ' + (Math.floor(Math.random()*6)+1) + '<br>'; return; }
+    if(cmd === 'flip'){ output.innerHTML += '🪙 ' + (Math.random()<0.5?'Heads':'Tails') + '<br>'; return; }
+    if(cmd === '8ball'){ const answers = ['Ja','Nee','Misschien','Vraag later opnieuw','Zeker weten','Absoluut niet']; output.innerHTML += '🎱 ' + answers[Math.floor(Math.random()*answers.length)] + '<br>'; return; }
+    if(cmd === 'motivate'){ const msgs = ['Je kan dit! 💪','Blijf doorgaan!','Altijd blijven leren!']; output.innerHTML += msgs[Math.floor(Math.random()*msgs.length)] + '<br>'; return; }
+    if(cmd === 'fact'){ const facts = ['Water kookt bij 100°C','De aarde draait rond de zon','Javascript is leuk!']; output.innerHTML += facts[Math.floor(Math.random()*facts.length)] + '<br>'; return; }
+
+    // clipboard
+    if(cmd === 'clipboard'){ if(args[0]==='copy'){ navigator.clipboard.writeText(args.slice(1).join(' ')); output.innerHTML += 'Tekst gekopieerd<br>'; } else if(args[0]==='paste'){ navigator.clipboard.readText().then(t=>output.innerHTML += 'Clipboard: '+t+'<br>'); } else output.innerHTML += 'Gebruik: clipboard copy/paste [text]<br>'; return; }
+
+    // system info (placeholder)
+    if(cmd === 'memory'){ output.innerHTML += '💾 8GB gebruikt<br>'; return; }
+    if(cmd === 'cpu'){ output.innerHTML += '🖥️ CPU: 35% load<br>'; return; }
+    if(cmd === 'disk'){ output.innerHTML += '💽 Disk 120GB/256GB gebruikt<br>'; return; }
+    if(cmd === 'network'){ output.innerHTML += '🌐 Network: 20Mbps<br>'; return; }
+    if(cmd === 'battery'){ output.innerHTML += '🔋 Battery: 85%<br>'; return; }
+    if(cmd === 'uptime'){ output.innerHTML += '⏱️ Uptime: 3u 25m<br>'; return; }
+
+    // extra: show currentcode
+    if(cmd === 'show' && args[0] === 'currentcode'){
+        const code = localStorage.getItem('code_editor') || '';
+        output.innerHTML += `<pre class="help-pre">${escapeHtml(code)}</pre><br>`;
+        return;
+    }
+
+    // random
+    if(cmd === 'quote'){ output.innerHTML += '"Blijf positief!"<br>'; return; }
+    if(cmd === 'fortune'){ output.innerHTML += 'Vandaag is een goede dag!<br>'; return; }
+    if(cmd === 'meme'){ output.innerHTML += '🤣 Meme komt hier<br>'; return; }
+    if(cmd === 'ascii'){ output.innerHTML += '¯\\\\_(ツ)_/¯<br>'; return; }
+
+    // not found
+    output.innerHTML += 'Command niet herkend<br>';
+}
+
+// helper
+function escapeHtml(unsafe) {
+  return unsafe.replace(/[&<>"']/g, function(m) {
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'})[m];
+  });
+}
+
+// ---------------------- Help window ----------------------
+function openHelpWindow(){
+    const content = document.createElement('div');
+    content.style.padding = '10px';
+    content.style.fontFamily = 'monospace';
+    content.style.color = '#0f0';
+    content.style.background = '#000';
+    content.style.height = '100%';
+    content.style.overflowY = 'auto';
+
+    content.innerHTML = `
+    <h2 style="color:#0ff;">📖 L.I.A.X OS Terminal Commands</h2>
+
+    <b>📁 Basics:</b><br>
+    help, date, time, echo, clear, calc<br><br>
+
+    <b>🧮 Math:</b><br>
+    add, sub, mul, div, pow, sqrt, abs, round, floor, ceil<br><br>
+
+    <b>⏱️ Timers:</b><br>
+    remind [s] [msg], countdown [s], sleep [s]<br><br>
+
+    <b>📄 Apps:</b><br>
+    note, cookie, code, ai<br><br>
+
+    <b>🎨 Colors & Wallpaper:</b><br>
+    color, wallpaper [color]<br><br>
+
+    <b>🎉 Fun & Misc:</b><br>
+    joke, dice, flip, 8ball, motivate, fact<br><br>
+
+    <b>📋 Clipboard:</b><br>
+    clipboard copy [text], clipboard paste<br><br>
+
+    <b>💻 System Info:</b><br>
+    memory, cpu, disk, network, battery, uptime<br><br>
+
+    <b>🎲 Random:</b><br>
+    quote, fortune, meme, ascii<br><br>
+
+    <b>📝 Extra / Code Editor:</b><br>
+    show currentcode<br>
+    `;
+
+    createWindow('Help', content, 600, 500);
+}
+
+// ---------------------- Note ----------------------
+function openNoteWindow(){
+    if(noteWindow) return;
+    const content = document.createElement('div');
+    const ta = document.createElement('textarea');
+    ta.style.width = '100%';
+    ta.style.height = '100%';
+    ta.value = localStorage.getItem('note') || '';
+    ta.addEventListener('input', ()=> localStorage.setItem('note', ta.value));
+    content.appendChild(ta);
+    noteWindow = createWindow('Note', content, 420, 420);
+}
+
+// ---------------------- Code Editor ----------------------
+function openCodeEditor(){
+    if(codeWindow) return;
+    const content = document.createElement('div');
+    content.style.display = 'flex';
+    content.style.flexDirection = 'column';
+    content.style.height = '100%';
+
+    // toolbar
+    const toolbar = document.createElement('div');
+    toolbar.style.marginBottom = '6px';
+
+    const runBtn = document.createElement('button'); runBtn.textContent = 'Run'; runBtn.className='runbutton';
+    const saveBtn = document.createElement('button'); saveBtn.textContent = 'Save'; saveBtn.className='savebutton';
+    const loadBtn = document.createElement('button'); loadBtn.textContent = 'Load'; loadBtn.className='loadbutton';
+    const downloadBtn = document.createElement('button'); downloadBtn.textContent = 'Download'; downloadBtn.className='downloadbutton';
+    toolbar.append(runBtn, saveBtn, loadBtn, downloadBtn);
+
+    content.appendChild(toolbar);
+
+    const editor = document.createElement('textarea');
+    editor.className = 'editor';
+    editor.value = localStorage.getItem('code_editor') || '<!DOCTYPE html>\n<html lang="nl">\n<head>\n<meta charset="utf-8">\n<title>Mijn Pagina</title>\n</head>\n<body>\n\n</body>\n</html>';
+    content.appendChild(editor);
+
+    const outputDiv = document.createElement('div');
+    outputDiv.style.height = '200px';
+    outputDiv.style.marginTop = '8px';
+    outputDiv.style.background = '#fff';
+    outputDiv.style.color = '#000';
+    outputDiv.style.fontFamily = 'monospace';
+    outputDiv.style.padding = '6px';
+    outputDiv.style.overflow = 'auto';
+    outputDiv.style.borderTop = '1px solid #0f0';
+    content.appendChild(outputDiv);
+
+    codeWindow = createWindow('Code Editor', content, 760, 600);
+
+    // events
+    runBtn.addEventListener('click', ()=>{
+        outputDiv.innerHTML = '';
+        const iframe = document.createElement('iframe');
+        iframe.style.width = '100%';
+        iframe.style.height = '100%';
+        iframe.srcdoc = editor.value;
+        outputDiv.appendChild(iframe);
+    });
+
+    saveBtn.addEventListener('click', ()=>{
+        localStorage.setItem('code_editor', editor.value);
+        outputDiv.innerHTML += '✅ Code opgeslagen!<br>';
+        outputDiv.scrollTop = outputDiv.scrollHeight;
+    });
+
+    loadBtn.addEventListener('click', ()=>{
+        editor.value = localStorage.getItem('code_editor') || '';
+        outputDiv.innerHTML += '📂 Code geladen!<br>';
+        outputDiv.scrollTop = outputDiv.scrollHeight;
+    });
+
+    downloadBtn.addEventListener('click', ()=>{
+        const blob = new Blob([editor.value], {type:'text/html'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = 'code.html';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        outputDiv.innerHTML += '⬇️ Code gedownload!<br>';
+        outputDiv.scrollTop = outputDiv.scrollHeight;
+    });
+}
+
+// ---------------------- AI window (simple, saves history) ----------------------
+function openAI(){
+    if(aiWindow) return;
+    const content = document.createElement('div');
+    const outputDiv = document.createElement('div');
+    outputDiv.style.height = '320px';
+    outputDiv.style.overflow = 'auto';
+    outputDiv.style.background = '#000';
+    outputDiv.style.color = '#0f0';
+    outputDiv.style.padding = '8px';
+    outputDiv.innerHTML = localStorage.getItem('ai_history') || '';
+    const input = document.createElement('textarea');
+    input.placeholder = 'Typ je vraag en druk Enter (Shift+Enter voor nieuwe regel)';
+    input.style.width = '100%';
+    input.style.height = '60px';
+    content.appendChild(outputDiv);
+    content.appendChild(input);
+    aiWindow = createWindow('AI', content, 520, 420);
+
+    input.addEventListener('keydown', function(e){
+        if(e.key === 'Enter' && !e.shiftKey){
+            e.preventDefault();
+            const q = input.value.trim();
+            if(!q) return;
+            outputDiv.innerHTML += `<div>Jij: ${escapeHtml(q)}</div>`;
+            input.value = '';
+            // simple "AI" - detect includes words
+            setTimeout(()=> {
+                let a = 'Hmm, weet ik niet...';
+                const lq = q.toLowerCase();
+                if(lq.includes('hallo')) a = 'Hallo! 👋';
+                else if(lq.includes('hoe gaat')) a = 'Goed, en met jou?';
+                else if(lq.includes('code')) a = 'Wil je een snippet? typ "snippet" of "log" etc.';
+                else if(lq.includes('start code')) { openCodeEditor(); a = 'Code Editor geopend.'; }
+                else if(lq.includes('cookie')) { openCookieClicker(); a = 'Cookie Clicker geopend.'; }
+                outputDiv.innerHTML += `<div>AI: ${escapeHtml(a)}</div>`;
+                outputDiv.scrollTop = outputDiv.scrollHeight;
+                localStorage.setItem('ai_history', outputDiv.innerHTML);
+            }, 250);
+        }
+    });
+}
+
+// ---------------------- Cookie Clicker (complete with your upgrades & save) ----------------------
+function openCookieClicker(){
+    if(cookieWindow) return;
+
+    // Load state or defaults
+    let state = JSON.parse(localStorage.getItem('cookie_state') || '{}');
+    let score = parseFloat(state.score || 0);
+    let puntenPerKlik = parseFloat(state.puntenPerKlik || 1);
+    let autoClickers = parseFloat(state.autoClickers || 0);
+    let XPcounter = parseFloat(state.XPcounter || 0);
+    let specialUsed = new Set(state.specialUsed || []);
+    let cookie2Unlocked = !!state.cookie2Unlocked;
+
+    const content = document.createElement('div');
+    content.style.fontFamily = 'sans-serif';
+
+    // Build UI inside content
+    content.innerHTML = `
+      <div style="display:flex; gap:10px; align-items:center; margin-bottom:8px;">
+        <button id="cookie-btn" class="cookie-btn">🍪 Click!</button>
+        <div>
+          <div id="cookie-score">cookies: 0</div>
+          <div id="autoClickers">per sec: 0</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <button id="ascend-btn" class="btn small" style="background:#c0392b;color:#fff">Ascend</button>
+        <button id="retrieve-btn" class="btn small" style="background:#27ae60;color:#fff">Retrieve</button>
+        <button id="reset-btn" class="btn small" style="background:#2980b9;color:#fff">Totale reset</button>
+        <button id="buy-cookie2" class="btn small" style="background:#8e44ad;color:#fff; display:none">Koop extra cookie (1B)</button>
+      </div>
+      <div style="margin-bottom:6px;">🔥XP: <span id="XP">0</span></div>
+
+      <h4 style="margin:6px 0 4px;">Klik-upgrades</h4>
+      <div id="clickUpgrades"></div>
+
+      <h4 style="margin:6px 0 4px;">Autoclickers</h4>
+      <div id="autoUpgrades"></div>
+
+      <h4 style="margin:6px 0 4px;">Speciale upgrades</h4>
+      <div id="specialUpgrades"></div>
+
+      <h4 style="margin:6px 0 4px;">Lootboxes</h4>
+      <div id="lootArea"></div>
+
+      <div id="loot-result" style="display:none; position:fixed; left:50%; top:40%; transform:translate(-50%,-50%); background:rgba(255,255,255,0.95); color:brown; padding:16px; border-radius:8px; z-index:9999;"></div>
+    `;
+
+    // populate upgrade lists (use your lists)
+    const clickList = [
+      [1,20],[10,100],[20,600],[25,3000],[50,6000],[70,10000],
+      [300,50000],[600,100000],[3000,1000000],[6000,2000000],[9000,4000000],[15500,7000000],
+      [30000,11000000],[6700000,50000000],[90000,80000000],[110000,100000000],[150000,150000000],
+      [200000,200000000],[300000,300000000],[500000,500000000],[750000,750000000],[1000000,1000000000],
+      [2500000,2500000000],[5000000,5000000000],[10000000,10000000000],[25000000,25000000000]
+    ];
+
+    const autoList = [
+      [1,1000],[2,1000],[5,2500],[15,5000],[20,7500],[50,10000],[70,20000],[160,45000],
+      [1000,2000000],[5000,10000000],[10000,20000000],[20000,30000000],[30000,40000000],[100000,100000000],
+      [200000,500000000],[500000,1000000000],[1000000,2000000000],[2500000,5000000000],[5000000,10000000000]
+    ];
+
+    const specialList = [
+      ['x2 per klik',2,100000],
+      ['x3 per klik',3,100000000],
+      ['Auto boost x2',2,10000000],
+      ['Auto boost x3',3,100000000],
+      ['x5 per klik',5,500000000]
+    ];
+
+    // attach UI containers
+    const clickUpgrades = content.querySelector('#clickUpgrades');
+    clickList.forEach((it, idx)=>{
+        const btn = document.createElement('button');
+        btn.className = 'upgradebuttons';
+        btn.textContent = `Upgrade ${idx+1} (+${it[0]}) — prijs: ${formatNum(it[1])}`;
+        btn.addEventListener('click', ()=> koopUpgrade(it[0], it[1], btn));
+        clickUpgrades.appendChild(btn);
+    });
+
+    const autoUpgrades = content.querySelector('#autoUpgrades');
+    autoList.forEach((it, idx)=>{
+        const btn = document.createElement('button');
+        btn.className = 'upgradebuttons';
+        btn.textContent = `Auto +${it[0]} — prijs: ${formatNum(it[1])}`;
+        btn.addEventListener('click', ()=> koopAutoClicker(it[0], it[1], btn));
+        autoUpgrades.appendChild(btn);
+    });
+
+    const specialUpgrades = content.querySelector('#specialUpgrades');
+    specialList.forEach((it, idx)=>{
+        const btn = document.createElement('button');
+        btn.className = 'upgradebuttons2';
+        btn.textContent = `${it[0]} — prijs: ${formatNum(it[2])}`;
+        btn.addEventListener('click', ()=> koopSpecial(idx, it[1], it[2], btn));
+        specialUpgrades.appendChild(btn);
+    });
+
+    // lootbox area
+    const lootArea = content.querySelector('#lootArea');
+    const lootBtn = document.createElement('button'); lootBtn.className='upgradebuttons';
+    lootBtn.textContent = 'Open Lootbox (500 cookies)';
+    lootBtn.addEventListener('click', ()=> koopLootBox(1,500));
+    lootArea.appendChild(lootBtn);
+
+    // append window
+    cookieWindow = createWindow('Cookie Clicker', content, 760, 640);
+
+    // references to UI elements
+    const cookieBtn = content.querySelector('#cookie-btn');
+    const scoreSpan = content.querySelector('#cookie-score');
+    const autoSpan = content.querySelector('#autoClickers');
+    const XPspan = content.querySelector('#XP');
+    const buyCookie2Btn = content.querySelector('#buy-cookie2');
+    const lootResult = content.querySelector('#loot-result');
+
+    if(!cookie2Unlocked) buyCookie2Btn.style.display = 'inline-block';
+
+    // update helper
+    function updateUI(){
+        scoreSpan.innerText = 'cookies: ' + Math.floor(score);
+        autoSpan.innerText = 'per sec: ' + autoClickers;
+        XPspan.innerText = XPcounter.toFixed(2);
+        // save
+        const tosave = {
+            score: score,
+            puntenPerKlik: puntenPerKlik,
+            autoClickers: autoClickers,
+            XPcounter: XPcounter,
+            specialUsed: Array.from(specialUsed),
+            cookie2Unlocked: cookie2Unlocked
+        };
+        localStorage.setItem('cookie_state', JSON.stringify(tosave));
+    }
+
+    // click effects simple
+    cookieBtn.addEventListener('click', (e)=>{
+        score += puntenPerKlik;
+        updateUI();
+    });
+
+    content.querySelector('#ascend-btn').addEventListener('click', ()=>{
+        XPcounter += score / 1000000;
+        score = 0;
+        updateUI();
+        alert('Ascended! Je XP is nu: ' + XPcounter.toFixed(2));
+    });
+
+    content.querySelector('#retrieve-btn').addEventListener('click', ()=>{
+        if(XPcounter>0){
+            score += Math.floor(XPcounter * 1000000);
+            XPcounter = 0;
+            updateUI();
+            alert('Cookies retrieved from XP!');
+        } else alert('Geen XP!');
+    });
+
+    content.querySelector('#reset-btn').addEventListener('click', ()=>{
+        if(!confirm('Weet je zeker dat je alles wilt resetten?')) return;
+        score = 0; puntenPerKlik = 1; autoClickers = 0; XPcounter = 0; specialUsed = new Set(); cookie2Unlocked = false;
+        buyCookie2Btn.style.display = 'inline-block';
+        updateUI();
+        alert('Alles gereset!');
+    });
+
+    buyCookie2Btn.addEventListener('click', ()=>{
+        if(score >= 1000000000){
+            score -= 1000000000;
+            cookie2Unlocked = true;
+            buyCookie2Btn.style.display = 'none';
+            updateUI();
+            alert('Extra cookie gekocht! Dubbele punten per klik!');
+        } else alert('Niet genoeg cookies!');
+    });
+
+    // purchase functions
+    function koopUpgrade(p, prijs, btn){
+        if(score >= prijs){
+            score -= prijs;
+            puntenPerKlik += p;
+            updateUI();
+            btn.disabled = true;
+            btn.style.opacity = '0.6';
+        } else alert('Niet genoeg cookies!');
+    }
+    function koopAutoClicker(a, prijs, btn){
+        if(score >= prijs){
+            score -= prijs;
+            autoClickers += a;
+            updateUI();
+            btn.disabled = true;
+            btn.style.opacity = '0.6';
+        } else alert('Niet genoeg cookies!');
+    }
+    function koopSpecial(idx, mult, prijs, btn){
+        if(specialUsed.has(idx)){ alert('Deze speciale upgrade kan maar 1 keer gebruikt worden!'); return; }
+        if(score >= prijs){
+            score -= prijs;
+            // if idx <2 -> click mult; else -> auto mult (approx)
+            if(idx === 0 || idx === 1 || idx === 4){
+                puntenPerKlik *= mult;
+            } else {
+                autoClickers *= mult;
+            }
+            specialUsed.add(idx);
+            btn.disabled = true; btn.style.opacity = '0.6';
+            updateUI();
+        } else alert('Niet genoeg cookies!');
+    }
+
+    // lootbox logic (simple)
+    const lootItems = [
+      {name:"+100 cookies", type:"click", amount:100, rarity:"Common"},
+      {name:"Auto +5", type:"auto", amount:5, rarity:"Common"},
+      {name:"Big boost +5000 cookies", type:"click", amount:5000, rarity:"Rare"},
+      {name:"Super Auto +100", type:"auto", amount:100, rarity:"Rare"},
+      {name:"TRASH! -200 cookies", type:"click", amount:-200, rarity:"Trash"},
+      {name:"Broken Auto -20 auto", type:"auto", amount:-20, rarity:"Trash"},
+      {name:"INSANE Legendary +50K cookies", type:"click", amount:50000, rarity:"Legendary"},
+      {name:"GOD AUTO +5000", type:"auto", amount:5000, rarity:"Legendary"}
+    ];
+    function rarityColor(r){ if(r==="Common")return "brown"; if(r==="Rare")return "blue"; if(r==="Trash")return "red"; if(r==="Legendary")return "purple"; return "black"; }
+
+    function koopLootBox(luck, prijs){
+        if(score < prijs){ alert('Niet genoeg cookies!'); return; }
+        score -= prijs;
+        updateUI();
+        let roll = Math.random();
+        let loot;
+        if(roll < 0.03) loot = lootItems.find(l=>l.rarity==="Legendary");
+        else if(roll < 0.12) loot = lootItems.find(l=>l.rarity==="Trash");
+        else if(roll < 0.35) loot = lootItems.find(l=>l.rarity==="Rare");
+        else { const commons = lootItems.filter(l=>l.rarity==="Common"); loot = commons[Math.floor(Math.random()*commons.length)]; }
+        if(loot.type === 'click') score += loot.amount;
+        if(loot.type === 'auto') autoClickers += loot.amount;
+        updateUI();
+        lootResult.textContent = `Je kreeg: ${loot.name}`;
+        lootResult.style.color = rarityColor(loot.rarity);
+        lootResult.style.display = 'block';
+        setTimeout(()=> lootResult.style.display = 'none', 2500);
+    }
+
+    // auto clicks and XP growth intervals
+    const autoInterval = setInterval(()=> {
+        if(autoClickers > 0){ score += autoClickers; updateUI(); }
+    }, 1000);
+
+    const xpInterval = setInterval(()=> {
+        XPcounter += XPcounter * 0.01;
+        updateUI();
+    }, 60000);
+
+    // expose koopLootBox to button area
+    window.koopLootBox = koopLootBox;
+
+    // initial UI update
+    updateUI();
+
+    // cleanup when closed (stop intervals)
+    // attach removal hook by wrapping close behaviour: override createWindow's close already sets cookieWindow=null.
+    // We'll monitor DOM for removal
+    const observer = new MutationObserver(function(mutations){
+        for(const m of mutations){
+            for(const r of m.removedNodes){
+                if(r === cookieWindow){ clearInterval(autoInterval); clearInterval(xpInterval); observer.disconnect(); }
+            }
+        }
+    });
+    observer.observe(desktop, {childList:true});
+}
+
+// ---------------------- Snake game ----------------------
+function openSnake(){
+    if(snakeWindow) return;
+    const content = document.createElement('div');
+    content.style.textAlign = 'center';
+    content.innerHTML = `
+      <div>Score: <span id="snakeScore">0</span></div>
+      <canvas id="snakeBoard" class="snake"></canvas>
+      <div style="margin-top:6px;">
+        <button id="snakeRestart" class="btn small" style="background:#27ae60;color:#fff">Restart</button>
+      </div>
+    `;
+    snakeWindow = createWindow('Snake', content, 580, 520);
+
+    const canvas = content.querySelector('#snakeBoard');
+    const scoreSpan = content.querySelector('#snakeScore');
+    const restartBtn = content.querySelector('#snakeRestart');
+
+    const blockSize = 20;
+    const rows = 20;
+    const cols = 26;
+    canvas.width = cols * blockSize;
+    canvas.height = rows * blockSize;
+    canvas.style.width = canvas.width + 'px';
+    canvas.style.height = canvas.height + 'px';
+    canvas.className = 'snake';
+    const ctx = canvas.getContext('2d');
+
+    let snake = [{x:5,y:5}];
+    let velocity = {x:0,y:0};
+    let food = {x:0,y:0};
+    let score = 0;
+    let speed = 120;
+    let gameInterval = null;
+    placeFood();
+    draw();
+
+    document.addEventListener('keydown', changeDirection);
+
+    function startGame(){
+        if(gameInterval) clearInterval(gameInterval);
+        gameInterval = setInterval(gameLoop, speed);
+    }
+    startGame();
+
+    function gameLoop(){
+        update();
+        draw();
+    }
+    function update(){
+        const head = { x: snake[0].x + velocity.x, y: snake[0].y + velocity.y };
+        // wrap
+        head.x = (head.x + cols) % cols;
+        head.y = (head.y + rows) % rows;
+        // collision with self -> reset
+        if(snake.some(s=>s.x===head.x && s.y===head.y)){
+            // game over: reset
+            score = 0;
+            snake = [{x:5,y:5}];
+            velocity = {x:0,y:0};
+            placeFood();
+            scoreSpan.innerText = score;
+            return;
+        }
+        snake.unshift(head);
+        if(head.x === food.x && head.y === food.y){
+            score++;
+            scoreSpan.innerText = score;
+            placeFood();
+        } else {
+            snake.pop();
+        }
+    }
+    function draw(){
+        ctx.fillStyle = 'black';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+        // food
+        ctx.fillStyle = 'red';
+        ctx.fillRect(food.x*blockSize, food.y*blockSize, blockSize, blockSize);
+        // snake
+        ctx.fillStyle = 'lime';
+        for(let s of snake){
+            ctx.fillRect(s.x*blockSize, s.y*blockSize, blockSize, blockSize);
+        }
+    }
+    function changeDirection(e){
+        const key = e.key;
+        if(key === 'ArrowUp' && velocity.y !== 1) velocity = {x:0,y:-1};
+        else if(key === 'ArrowDown' && velocity.y !== -1) velocity = {x:0,y:1};
+        else if(key === 'ArrowLeft' && velocity.x !== 1) velocity = {x:-1,y:0};
+        else if(key === 'ArrowRight' && velocity.x !== -1) velocity = {x:1,y:0};
+    }
+    function placeFood(){
+        do {
+            food.x = Math.floor(Math.random()*cols);
+            food.y = Math.floor(Math.random()*rows);
+        } while(snake.some(s=>s.x===food.x && s.y===food.y));
+    }
+    restartBtn.addEventListener('click', ()=>{
+        score = 0; snake = [{x:5,y:5}]; velocity = {x:0,y:0}; placeFood(); scoreSpan.innerText = score;
+    });
+}
+
+// ---------------------- Utilities ----------------------
+function formatNum(n){
+    if(n >= 1e12) return (n/1e12).toFixed(2)+'T';
+    if(n >= 1e9) return (n/1e9).toFixed(2)+'B';
+    if(n >= 1e6) return (n/1e6).toFixed(2)+'M';
+    if(n >= 1e3) return (n/1e3).toFixed(1)+'k';
+    return n;
+}
+
+// ---------------------- Buttons on the start menu ----------------------
+document.getElementById('openTerminalBtn').addEventListener('click', ()=>{ openTerminal(); miniMenu.style.display='none'; });
+document.getElementById('openNoteBtn').addEventListener('click', ()=>{ openNoteWindow(); miniMenu.style.display='none'; });
+document.getElementById('openCookieBtn').addEventListener('click', ()=>{ openCookieClicker(); miniMenu.style.display='none'; });
+document.getElementById('openCodeBtn').addEventListener('click', ()=>{ openCodeEditor(); miniMenu.style.display='none'; });
+document.getElementById('openAIBtn').addEventListener('click', ()=>{ openAI(); miniMenu.style.display='none'; });
+document.getElementById('openSnakeBtn').addEventListener('click', ()=>{ openSnake(); miniMenu.style.display='none'; });
+
+// close minimenu on outside click
+document.addEventListener('click', (e)=>{
+    if(!miniMenu.contains(e.target) && e.target !== startMenu) miniMenu.style.display='none';
+});
+
+</script>
+</body>
+</html>
+
+
